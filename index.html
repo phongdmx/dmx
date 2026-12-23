@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="vi"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DMX LED - Điều khiển qua cáp</title>
+<link rel="manifest" href="manifest.json">
+<style>
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0f172a;color:#fff;font-family:sans-serif;text-align:center;padding:16px}
+button{padding:16px 32px;border:0;border-radius:30px;background:#f59e0b;color:#000;font-size:1.1rem;font-weight:bold;cursor:pointer}
+p{color:#94a3b8}
+</style></head><body>
+<h2>ĐIỀU KHIỂN ĐÈN QUA CÁP</h2>
+<button id="b">Kết nối mạch</button>
+<p id="m">Cắm cáp USB vào máy tính rồi bấm nút</p>
+<script type="text/plain" id="shim">// Lop gia lap: giao dien goi WebSocket/fetch nhu cu, du lieu di qua cap USB
+(() => {
+  const enc = new TextEncoder();
+  let port = null, writer = null, reader = null, silent = 0, ready = false, busy = false, sock = null, seq = 0, chain = Promise.resolve();
+  const waits = new Map();
+  const bar = document.createElement('button');
+  bar.style.cssText = 'position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:999999;padding:10px 18px;border:0;border-radius:20px;background:#f59e0b;color:#000;font-weight:bold;cursor:pointer';
+  const show = (t) => { bar.textContent = t || ''; bar.style.display = t ? 'block' : 'none'; };
+  const send = (line) => {
+    if (!writer) return;
+    const data = enc.encode('\x01' + line + '\n'), w = writer;
+    chain = chain.then(() => w.write(data)).catch(() => {});
+  };
+
+  const api = (url) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    const timer = setTimeout(() => { waits.delete(id); reject(new Error('timeout')); }, 15000);
+    waits.set(id, (code, body) => { clearTimeout(timer); resolve(new Response(body, { status: code })); });
+    send('G' + id + ' ' + url);
+  });
+
+  function onLine(line) {
+    const i = line.indexOf('\x01');
+    if (i < 0) return;
+    const type = line[i + 1], data = line.slice(i + 2);
+    if (type === 'T') { if (sock && sock.onmessage) sock.onmessage({ data }); }
+    else if (type === 'B') {
+      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+      if (sock && sock.onmessage) sock.onmessage({ data: bytes.buffer });
+    } else if (type === 'R') {
+      const m = data.match(/^(\d+) (\d+) (.*)$/);
+      if (m && waits.has(+m[1])) { const f = waits.get(+m[1]); waits.delete(+m[1]); f(+m[2], m[3]); }
+    }
+  }
+
+  async function readLoop(p) {
+    const dec = new TextDecoder();
+    let buf = '';
+    const r = p.readable.getReader(); reader = r;
+    try {
+      for (;;) {
+        const { value, done } = await r.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let n;
+        while ((n = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, n); buf = buf.slice(n + 1);
+          try { onLine(line); } catch (e) { console.error(e); }
+        }
+      }
+    } catch (e) { /* rut cap */ }
+    try { r.releaseLock(); } catch (e) {}
+    if (port === p) lost();
+  }
+
+  // Phai dung luong doc va ghi xong moi dong duoc cong
+  async function lost() {
+    if (!port) return;
+    const p = port, w = writer, r = reader;
+    port = null; writer = null; reader = null; ready = false; busy = true; chain = Promise.resolve();
+    if (sock) { sock.readyState = 3; const k = sock; sock = null; if (k.onclose) k.onclose(); }
+    show('Mất kết nối USB - đang thử lại...');
+    const limit = (x) => Promise.race([x, new Promise((res) => setTimeout(res, 800))]).catch(() => {});
+    try { await limit(r.cancel()); } catch (e) {}
+    try { await limit(w.abort()); w.releaseLock(); } catch (e) {}
+    try { await limit(p.close()); } catch (e) {}
+    busy = false;
+  }
+
+  async function connect(p) {
+    if (port || busy) return;
+    busy = true;
+    try {
+      await p.open({ baudRate: 115200, bufferSize: 16384 });
+      port = p; writer = p.writable.getWriter();
+      readLoop(p);
+      show('Đang kết nối mạch...');
+      let info = null;
+      for (let k = 0; k < 4 && !info && port; k++) {
+        const id = ++seq;
+        info = await new Promise((res) => {
+          const t = setTimeout(() => { waits.delete(id); res(null); }, 1500);
+          waits.set(id, (code, body) => { clearTimeout(t); try { res(JSON.parse(body)); } catch (e) { res(null); } });
+          send('G' + id + ' /getlockinfo');
+        });
+      }
+      if (!info) { silent++; busy = false; await lost();
+        show(silent < 3 ? 'Đang kết nối lại...' : 'Mạch không trả lời. Rút cáp cắm lại, hoặc cập nhật phần mềm 6.5');
+        return; }
+      if (!info.act) {
+        const key = prompt('Mạch chưa kích hoạt. Mã máy: ' + info.mac + '\nNhập mã kích hoạt:');
+        if (key) {
+          const r = await (await api('/unlock?key=' + encodeURIComponent(key.trim()))).text();
+          if (r.startsWith('OK')) info.act = true; else alert('Sai mã kích hoạt');
+        }
+        if (!info.act) { if (port) show('Chưa kích hoạt - rút cáp cắm lại để thử'); return; }
+      }
+      silent = 0;
+      ready = true;
+      show('');
+    } catch (e) {
+      show('Không mở được cổng USB (tắt phần mềm đang dùng cổng) - bấm để thử lại');
+    } finally { busy = false; }
+  }
+
+  async function auto() {
+    if (port || !navigator.serial) return;
+    const list = await navigator.serial.getPorts();
+    if (list.length) connect(list[0]);
+  }
+
+  bar.onclick = async () => {
+    if (!navigator.serial) return;
+    try { connect(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }] })); } catch (e) {}
+  };
+
+  window.WebSocket = class {
+    static OPEN = 1;
+    constructor() {
+      this.readyState = 0; this.bufferedAmount = 0; sock = this;
+      const t = setInterval(() => {
+        if (sock !== this) return clearInterval(t);
+        if (ready) { clearInterval(t); this.readyState = 1; if (this.onopen) this.onopen(); }
+      }, 100);
+    }
+    send(s) { if (this.readyState === 1) send('T' + s); }
+    close() {}
+  };
+
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (u, o) => (typeof u === 'string' && u[0] === '/') ? api(u) : realFetch(u, o);
+
+  // Nap firmware qua trang web chi dung duoc khi ket noi WiFi
+  const realOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (m, u) {
+    if (u === '/update') this.send = () => alert('Không cập nhật phần mềm qua cáp được. Hãy dùng kết nối WiFi.');
+    return realOpen.apply(this, arguments);
+  };
+  const realWinOpen = window.open.bind(window);
+  window.open = (u, ...a) => (String(u).startsWith('/?') ? null : realWinOpen(u, ...a));
+
+  addEventListener('pagehide', () => send('X'));
+  setInterval(() => { if (port) send('P'); else auto(); }, 1500);
+  addEventListener('DOMContentLoaded', () => {
+    document.body.appendChild(bar);
+    if (!navigator.serial) show('Hãy mở bằng Chrome hoặc Edge trên máy tính');
+    else { show('Bấm để chọn cổng USB của mạch'); auto(); }
+  });
+})();
+</script>
+<script>
+(() => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const btn = document.getElementById('b'), msg = document.getElementById('m');
+  const shim = document.getElementById('shim').textContent;
+  let busy = false, done = false, timer = 0;
+  if (!navigator.serial) { btn.style.display = 'none'; msg.textContent = 'Hãy mở bằng Chrome hoặc Edge trên máy tính'; return; }
+
+  async function load(port) {
+    if (busy || done) return;
+    busy = true;
+    let reader, writer, watchdog;
+    try {
+      await port.open({ baudRate: 115200, bufferSize: 65536 });
+      msg.textContent = 'Đang tải giao diện từ mạch...';
+      writer = port.writable.getWriter();
+      reader = port.readable.getReader();
+      const ask = () => writer.write(new TextEncoder().encode('\n\x01G1 /getui\n')).catch(() => {});
+      let last = Date.now(), buf = '', tries = 0, data = null;
+      const dec = new TextDecoder();
+      watchdog = setInterval(() => {
+        if (Date.now() - last < 2500) return;
+        last = Date.now(); buf = '';
+        if (++tries > 3) reader.cancel().catch(() => {}); else ask();
+      }, 500);
+      ask();
+      while (!data) {
+        const { value, done: end } = await reader.read();
+        if (end) break;
+        last = Date.now();
+        buf += dec.decode(value, { stream: true });
+        let n;
+        while ((n = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, n); buf = buf.slice(n + 1);
+          const m = line.match(/\x01R1 200 ([A-Za-z0-9+\/=]+)$/);
+          if (m) data = m[1];
+        }
+      }
+      if (!data) throw new Error('Mạch không trả lời');
+      const gz = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+      const html = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      clearInterval(watchdog);
+      await reader.cancel().catch(() => {}); reader.releaseLock();
+      writer.releaseLock(); await port.close();
+      done = true; clearInterval(timer);
+      const page = html.replace('<head>', () => '<head>\n<meta charset="utf-8">\n<script>\n' + shim + '</scr' + 'ipt>');
+      document.open(); document.write(page); document.close();
+    } catch (e) {
+      clearInterval(watchdog);
+      try { await reader.cancel(); reader.releaseLock(); } catch (x) {}
+      try { writer.releaseLock(); } catch (x) {}
+      try { await port.close(); } catch (x) {}
+      msg.textContent = 'Chưa kết nối được. Rút cáp cắm lại, tắt phần mềm đang dùng cổng USB.';
+    }
+    busy = false;
+  }
+
+  async function auto() {
+    const list = await navigator.serial.getPorts();
+    if (list.length) load(list[0]);
+  }
+  btn.onclick = async () => {
+    try { load(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }] })); } catch (e) {}
+  };
+  timer = setInterval(auto, 2000);
+  auto();
+})();
+</script>
+</body></html>
