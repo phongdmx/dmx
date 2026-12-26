@@ -84,7 +84,7 @@ p{color:#94a3b8}
     if (port || busy) return;
     busy = true;
     try {
-      await p.open({ baudRate: 115200, bufferSize: 16384 });
+      await p.open({ baudRate: p.getInfo().usbVendorId === 0x303A ? 115200 : 460800, bufferSize: 16384 });
       port = p; writer = p.writable.getWriter();
       readLoop(p);
       show('Đang kết nối mạch...');
@@ -98,8 +98,9 @@ p{color:#94a3b8}
         });
       }
       if (!info) { silent++; busy = false; await lost();
-        show(silent < 3 ? 'Đang kết nối lại...' : 'Mạch không trả lời. Rút cáp cắm lại, hoặc cập nhật phần mềm 6.5');
+        show(silent < 3 ? 'Đang kết nối lại...' : 'Mạch không trả lời. Rút cáp cắm lại, hoặc cập nhật phần mềm (C3: 6.5, CYD: 2.6)');
         return; }
+      if (!info.act && info.dev === 'cyd') { show('Mạch chưa kích hoạt - kích hoạt trên màn hình máy rồi cắm lại cáp'); return; }
       if (!info.act) {
         const key = prompt('Mạch chưa kích hoạt. Mã máy: ' + info.mac + '\nNhập mã kích hoạt:');
         if (key) {
@@ -124,7 +125,7 @@ p{color:#94a3b8}
 
   bar.onclick = async () => {
     if (!navigator.serial) return;
-    try { connect(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }] })); } catch (e) {}
+    try { connect(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }, { usbVendorId: 0x1A86 }, { usbVendorId: 0x10C4 }] })); } catch (e) {}
   };
 
   window.WebSocket = class {
@@ -174,7 +175,7 @@ p{color:#94a3b8}
     busy = true;
     let reader, writer, watchdog;
     try {
-      await port.open({ baudRate: 115200, bufferSize: 65536 });
+      await port.open({ baudRate: port.getInfo().usbVendorId === 0x303A ? 115200 : 460800, bufferSize: 65536 });
       msg.textContent = 'Đang tải giao diện từ mạch...';
       writer = port.writable.getWriter();
       reader = port.readable.getReader();
@@ -223,7 +224,7 @@ p{color:#94a3b8}
     if (list.length) load(list[0]);
   }
   btn.onclick = async () => {
-    try { load(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }] })); } catch (e) {}
+    try { load(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }, { usbVendorId: 0x1A86 }, { usbVendorId: 0x10C4 }] })); } catch (e) {}
   };
   timer = setInterval(auto, 2000);
   auto();
