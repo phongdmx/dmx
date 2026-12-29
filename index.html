@@ -168,7 +168,7 @@ p{color:#94a3b8}
   const btn = document.getElementById('b'), msg = document.getElementById('m');
   const shim = document.getElementById('shim').textContent;
   let busy = false, done = false, timer = 0;
-  if (!navigator.serial) { btn.style.display = 'none'; msg.textContent = 'Hãy mở bằng Chrome hoặc Edge trên máy tính'; return; }
+  if (!navigator.serial) { btn.style.display = 'none'; msg.textContent = 'Hãy mở bằng Chrome hoặc Edge trên máy tính , trang này chỉ dùng để điều khiển qua cáp usb'; return; }
 
   async function load(port) {
     if (busy || done) return;
