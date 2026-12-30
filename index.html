@@ -7,10 +7,23 @@
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0f172a;color:#fff;font-family:sans-serif;text-align:center;padding:16px}
 button{padding:16px 32px;border:0;border-radius:30px;background:#f59e0b;color:#000;font-size:1.1rem;font-weight:bold;cursor:pointer}
 p{color:#94a3b8}
+.drv{margin-top:28px;max-width:440px;width:100%;box-sizing:border-box;border:1px solid #334155;border-radius:16px;padding:14px 16px;background:#111c33}
+.drv h3{margin:0 0 6px;font-size:1rem}
+.drv p{margin:6px 0;font-size:.9rem;line-height:1.5}
+.drv a{color:#7dd3fc}
+.drv a.get{display:inline-block;margin:6px 0;padding:11px 22px;border-radius:24px;background:#38bdf8;color:#000;font-weight:bold;text-decoration:none}
 </style></head><body>
 <h2>ĐIỀU KHIỂN ĐÈN QUA CÁP</h2>
 <button id="b">Kết nối mạch</button>
 <p id="m">Cắm cáp USB vào máy tính rồi bấm nút</p>
+<div class="drv">
+<h3>Không thấy cổng COM của mạch?</h3>
+<p>Máy tính có thể chưa có driver CH340.</p>
+<a class="get" href="https://www.wch-ic.com/download/file?id=65" target="_blank" rel="noopener noreferrer">Tải driver ngay (Windows)</a>
+<p>Mở file vừa tải, bấm <b>INSTALL</b>, rút cáp cắm lại rồi tải lại trang này.</p>
+<p>Trang tải của hãng: <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html" target="_blank" rel="noopener noreferrer">Windows</a> · <a href="https://www.wch-ic.com/downloads/CH34XSER_MAC_ZIP.html" target="_blank" rel="noopener noreferrer">Mac</a></p>
+<p>Đã cài mà vẫn không thấy: đổi dây USB (nhiều dây chỉ sạc được) hoặc đổi cổng khác.</p>
+</div>
 <script type="text/plain" id="shim">// Lop gia lap: giao dien goi WebSocket/fetch nhu cu, du lieu di qua cap USB
 (() => {
   const enc = new TextEncoder();
@@ -168,7 +181,7 @@ p{color:#94a3b8}
   const btn = document.getElementById('b'), msg = document.getElementById('m');
   const shim = document.getElementById('shim').textContent;
   let busy = false, done = false, timer = 0;
-  if (!navigator.serial) { btn.style.display = 'none'; msg.textContent = 'Hãy mở bằng Chrome hoặc cốc cốc trên laptop , trang này chỉ dùng để điều khiển qua cáp usb , nếu bạn dùng wifi thì hãy kết nối với mạng dmxpro của thiết bị và truy cập theo địa chỉ 192.168.4.1 , mua hàng liên hệ 0933988553 '; return; }
+  if (!navigator.serial) { btn.style.display = 'none'; document.querySelector('.drv').style.display = 'none'; msg.textContent = 'Hãy mở bằng Chrome hoặc cốc cốc trên laptop , trang này chỉ dùng để điều khiển qua cáp usb , nếu bạn dùng wifi thì hãy kết nối với mạng dmxpro của thiết bị và truy cập theo địa chỉ 192.168.4.1 , mua hàng liên hệ 0933988553 '; return; }
 
   async function load(port) {
     if (busy || done) return;
@@ -224,7 +237,8 @@ p{color:#94a3b8}
     if (list.length) load(list[0]);
   }
   btn.onclick = async () => {
-    try { load(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }, { usbVendorId: 0x1A86 }, { usbVendorId: 0x10C4 }] })); } catch (e) {}
+    try { load(await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303A }, { usbVendorId: 0x1A86 }, { usbVendorId: 0x10C4 }] })); }
+    catch (e) { msg.textContent = 'Chưa chọn cổng. Không thấy cổng nào thì xem khung bên dưới.'; }
   };
   timer = setInterval(auto, 2000);
   auto();
